@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Grain Asset Maker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div class="app">
+    <header class="top">
+      <h1 class="title">grain asset maker</h1>
+      <div class="top-actions">
+        <button type="button" class="word small" id="undo" title="undo (⌘Z)">undo</button>
+        <button type="button" class="word small" id="redo" title="redo (⇧⌘Z)">redo</button>
+        <button type="button" class="word small" id="clear" title="clear this layer">clear</button>
+      </div>
+      <div class="zoom" aria-label="zoom">
+        <button type="button" class="word small" id="zoom-out" aria-label="zoom out" title="zoom out (−)" data-glyph>−</button>
+        <output id="zoom-v" class="mono">4×</output>
+        <button type="button" class="word small" id="zoom-in" aria-label="zoom in" title="zoom in (+)" data-glyph>+</button>
+        <button type="button" class="word small" id="zoom-fit" title="fit (0)">fit</button>
+        <button type="button" class="word small" id="zoom-site" title="the size it shows in the garden (2×, 1)">site</button>
+      </div>
+    </header>
+
+    <nav class="tools" aria-label="tools">
+      <button type="button" class="word tool" data-tool="spray" aria-pressed="true">spray<kbd>b</kbd></button>
+      <button type="button" class="word tool" data-tool="line">line<kbd>l</kbd></button>
+      <button type="button" class="word tool" data-tool="loop">loop<kbd>o</kbd></button>
+      <button type="button" class="word tool" data-tool="blob">blob<kbd>f</kbd></button>
+      <button type="button" class="word tool" data-tool="erase">erase<kbd>e</kbd></button>
+      <button type="button" class="word tool" data-tool="pick">pick<kbd>i</kbd></button>
+      <div class="tools-sep"></div>
+      <button type="button" class="word tool toggle" id="mirror" aria-pressed="false" title="mirror left ↔ right (m)">mirror<kbd>m</kbd></button>
+    </nav>
+
+    <main class="stage" id="stage">
+      <div class="stage-inner">
+        <div class="board" id="board">
+          <img id="ref" alt="" hidden>
+          <canvas id="art" width="144" height="144" aria-label="drawing"></canvas>
+          <canvas id="over" width="144" height="144" aria-hidden="true"></canvas>
+          <div id="axis" hidden></div>
+          <div id="ring" hidden></div>
+        </div>
+      </div>
+      <div class="status mono" id="status"><span></span><span></span></div>
+      <div class="toast mono" id="toast" role="status" aria-live="polite"></div>
+    </main>
+
+    <aside class="panel" aria-label="settings">
+      <details open>
+        <summary>brush</summary>
+        <canvas id="preview" width="120" height="40" aria-label="brush preview"></canvas>
+        <div class="field"><label for="b-size">size</label><input type="range" id="b-size" min="1" max="16" step="0.2"><output></output></div>
+        <div class="field" title="how much spray lands around a stroke (share of its specks that stray)"><label for="b-amount">spray</label><input type="range" id="b-amount" min="0" max="0.2" step="0.001"><output></output></div>
+        <div class="field" title="how far the spray reaches from a stroke, in brush radii"><label for="b-range">spray range</label><input type="range" id="b-range" min="0.2" max="2" step="0.01"><output></output></div>
+        <div class="row"><button type="button" class="btn ghost" id="b-reset" title="size 4.2 · spray 1.0% · spray range 0.50× — and the hand sliders below">reset sliders</button></div>
+      </details>
+
+      <details open>
+        <summary>colour</summary>
+        <div class="swatches" id="swatches"></div>
+        <div class="row">
+          <input type="color" id="c-pick" aria-label="choose a colour">
+          <input type="text" id="c-hex" class="mono" maxlength="7" spellcheck="false" aria-label="hex colour">
+          <button type="button" class="btn" id="c-add" title="add to palette">+ keep</button>
+        </div>
+        <label class="check"><input type="checkbox" id="c-random"> a new colour every stroke, like the garden</label>
+        <p class="hint">shift-click a swatch to drop it · alt-click the drawing to pick a colour</p>
+      </details>
+
+      <details open id="shape-section">
+        <summary>hand</summary>
+        <p class="hint">how line, loop and blob are drawn</p>
+        <div class="field"><label for="s-bow">bow</label><input type="range" id="s-bow" min="0" max="12" step="0.1"><output></output></div>
+        <div class="field"><label for="s-tremble">tremble</label><input type="range" id="s-tremble" min="0" max="3" step="0.05"><output></output></div>
+        <div class="field"><label for="s-over">run-on</label><input type="range" id="s-over" min="0" max="1.5" step="0.01"><output></output></div>
+        <div class="field"><label for="s-lump">lumpy</label><input type="range" id="s-lump" min="0" max="0.5" step="0.01"><output></output></div>
+        <label class="check"><input type="checkbox" id="s-loopfill"> fill loops</label>
+        <label class="check"><input type="checkbox" id="s-bloboutline"> outline blobs</label>
+        <p class="hint">shift: straight / round · alt: loop from its middle</p>
+      </details>
+
+      <details open>
+        <summary>canvas</summary>
+        <div class="row">
+          <select id="k-preset" aria-label="size preset"></select>
+        </div>
+        <div class="row">
+          <label class="mini" for="k-w">w</label><input type="number" id="k-w" min="4" max="2048" class="mono num">
+          <label class="mini" for="k-h">h</label><input type="number" id="k-h" min="4" max="2048" class="mono num">
+          <span class="unit">art px</span>
+        </div>
+        <div class="row anchor-row">
+          <div class="anchor" id="k-anchor" role="radiogroup" aria-label="keep the drawing at"></div>
+          <div class="col">
+            <label class="check"><input type="checkbox" id="k-scale"> stretch the drawing</label>
+            <button type="button" class="btn" id="k-apply">resize</button>
+            <button type="button" class="btn ghost" id="k-new">new sheet</button>
+          </div>
+        </div>
+        <div class="sub">backdrop</div>
+        <div class="row bgs" id="k-bg"></div>
+        <div class="sub">reference to trace</div>
+        <div class="row">
+          <label class="btn file">image…<input type="file" id="ref-file" accept="image/*" hidden></label>
+          <input type="range" id="ref-op" min="0" max="1" step="0.01" value="0.35" aria-label="reference opacity">
+          <button type="button" class="btn ghost" id="ref-clear" disabled>remove</button>
+        </div>
+      </details>
+
+      <details open>
+        <summary>layers</summary>
+        <ol class="layers" id="layers"></ol>
+        <div class="row wrap">
+          <button type="button" class="btn" id="l-add">+ layer</button>
+          <button type="button" class="btn ghost" id="l-dup">copy</button>
+          <button type="button" class="btn ghost" id="l-up" aria-label="move layer up">↑</button>
+          <button type="button" class="btn ghost" id="l-down" aria-label="move layer down">↓</button>
+          <button type="button" class="btn ghost" id="l-merge">merge ↓</button>
+          <button type="button" class="btn ghost" id="l-del">delete</button>
+        </div>
+        <div class="row">
+          <label class="btn ghost file">image → layer<input type="file" id="l-import" accept="image/*" hidden></label>
+        </div>
+      </details>
+
+      <details open>
+        <summary>export</summary>
+        <div class="row">
+          <input type="text" id="x-name" class="mono grow" spellcheck="false" aria-label="file name">
+          <span class="unit">.png</span>
+        </div>
+        <div class="field"><label for="x-scale">scale</label><input type="range" id="x-scale" min="1" max="16" step="1"><output></output></div>
+        <div class="readout mono" id="x-size"></div>
+        <label class="check"><input type="checkbox" id="x-trim"> trim to the drawing, leaving <input type="number" id="x-pad" min="0" max="200" class="mono num tiny"> art px</label>
+        <label class="check"><input type="checkbox" id="x-bg"> include the backdrop</label>
+        <div class="row wrap">
+          <button type="button" class="btn strong" id="x-png">save png</button>
+          <button type="button" class="btn" id="x-pair" title="name.png at 1× and name@2x.png, for image-set()">1× + @2x</button>
+          <button type="button" class="btn ghost" id="x-layers">each layer</button>
+          <button type="button" class="btn ghost" id="x-copy">copy</button>
+        </div>
+        <div class="sub">project</div>
+        <div class="row wrap">
+          <button type="button" class="btn ghost" id="p-save">save project</button>
+          <label class="btn ghost file">open project…<input type="file" id="p-open" accept=".json,application/json" hidden></label>
+        </div>
+        <p class="hint">1× is one file pixel per art pixel, as in the garden's img/ folder; show it with <code>image-rendering: pixelated</code>. higher scales are blown up with hard edges, so the grain stays the same.</p>
+      </details>
+    </aside>
+  </div>
+
+  <script src="js/grain.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
