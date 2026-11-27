@@ -71,6 +71,7 @@
     anchor: 4,
     stretch: false,
     exp: { name: 'asset', scale: 4, trim: false, pad: 8, bg: false },
+    ref: { op: 0.35, scale: 1, under: false, show: true },
     prefsVersion: PREFS_VERSION,
   };
 
@@ -140,6 +141,10 @@
       }
       S.brush.size = clamp(S.brush.size, 1, 16);
       Object.assign(S.exp, p.exp || {});
+      Object.assign(S.ref, p.ref || {});
+      delete S.ref.top;
+      S.ref.op = clamp(+S.ref.op || 0, 0, 1);
+      S.ref.scale = clamp(+S.ref.scale || 1, 0.1, 4);
       if (S.tool === 'pick') S.tool = 'spray';
     } catch {}
   }
@@ -634,6 +639,7 @@
     }
     if (KEYS[k]) setTool(KEYS[k]);
     else if (k === 'm') setMirror(!S.mirror);
+    else if (k === 'r' && ref.getAttribute('src')) setRef({ show: !S.ref.show });
     else if (k === '[' || k === ']') {
       const f = k === ']' ? 1.15 : 1 / 1.15;
       S.brush.size = clamp(Math.round(S.brush.size * f * 5) / 5, 1, 16);
@@ -936,27 +942,91 @@
     savePrefs();
   }
 
-  // a picture to trace over; it's never exported
+  // ---------- inspiration ----------
+  // a picture to look at or trace, under or over the drawing; it's never exported
+
   const ref = $('#ref');
-  let refUrl = null;
+  const refOp = $('#ref-op');
+  const refScale = $('#ref-scale');
+
+  function setRef(changes) {
+    Object.assign(S.ref, changes);
+    const has = !!ref.getAttribute('src');
+    ref.style.opacity = S.ref.op;
+    ref.style.transform = `scale(${S.ref.scale})`;
+    ref.parentElement.classList.toggle('top', !S.ref.under);
+    ref.hidden = !has || !S.ref.show;
+    refOp.value = S.ref.op;
+    refOp.nextElementSibling.textContent = `${Math.round(S.ref.op * 100)}%`;
+    refScale.value = S.ref.scale;
+    refScale.nextElementSibling.textContent = `${Math.round(S.ref.scale * 100)}%`;
+    $('#ref-under').checked = S.ref.under;
+    $('#ref-show').checked = S.ref.show;
+    $('#ref-clear').disabled = !has;
+    savePrefs();
+  }
+
+  // kept in the browser, shrunk so it fits, so it's still there after a reload
+  async function loadRef(file) {
+    if (!file || !file.type.startsWith('image/')) return toast('that isn’t a picture');
+    let url;
+    try {
+      const bmp = await createImageBitmap(file);
+      const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * k));
+      c.height = Math.max(1, Math.round(bmp.height * k));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      url = c.toDataURL('image/webp', 0.85);
+      if (!url.startsWith('data:image/webp')) url = c.toDataURL('image/png');
+    } catch {
+      return toast('couldn’t open that picture');
+    }
+    ref.src = url;
+    setRef({ show: true });
+    toast(save('ref', url) ? 'inspiration in place' : 'inspiration in place — too big to keep after a reload');
+  }
+
   $('#ref-file').addEventListener('change', (e) => {
     const f = e.target.files[0];
     e.target.value = '';
-    if (!f) return;
-    if (refUrl) URL.revokeObjectURL(refUrl);
-    refUrl = URL.createObjectURL(f);
-    ref.src = refUrl;
-    ref.hidden = false;
-    ref.style.opacity = $('#ref-op').value;
-    $('#ref-clear').disabled = false;
+    if (f) loadRef(f);
   });
-  $('#ref-op').addEventListener('input', (e) => (ref.style.opacity = e.target.value));
+  refOp.addEventListener('input', () => setRef({ op: +refOp.value, show: true }));
+  refScale.addEventListener('input', () => setRef({ scale: +refScale.value, show: true }));
+  refScale.addEventListener('dblclick', () => setRef({ scale: 1 }));
+  $('#ref-under').addEventListener('change', (e) => setRef({ under: e.target.checked }));
+  $('#ref-show').addEventListener('change', (e) => setRef({ show: e.target.checked }));
   $('#ref-clear').addEventListener('click', () => {
-    ref.hidden = true;
     ref.removeAttribute('src');
-    if (refUrl) URL.revokeObjectURL(refUrl);
-    refUrl = null;
-    $('#ref-clear').disabled = true;
+    try {
+      localStorage.removeItem(KEY + 'ref');
+    } catch {}
+    setRef({});
+  });
+
+  // drop a picture on the sheet, or paste one, to use it as inspiration
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  stage.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    stage.classList.add('dropping');
+  });
+  stage.addEventListener('dragleave', (e) => {
+    if (!stage.contains(e.relatedTarget)) stage.classList.remove('dropping');
+  });
+  stage.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    stage.classList.remove('dropping');
+    loadRef(e.dataTransfer.files[0]);
+  });
+  window.addEventListener('paste', (e) => {
+    if (e.target.closest && e.target.closest('input[type="text"], input[type="number"], textarea')) return;
+    const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
+    if (!item) return;
+    e.preventDefault();
+    loadRef(item.getAsFile());
   });
 
   // ---------- layers ----------
@@ -1408,6 +1478,9 @@
     $('#x-trim').checked = S.exp.trim;
     $('#x-pad').value = S.exp.pad;
     $('#x-bg').checked = S.exp.bg;
+    const keptRef = read('ref');
+    if (keptRef) ref.src = keptRef;
+    setRef({});
   }
 
   async function boot() {
