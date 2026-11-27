@@ -54,9 +54,12 @@
       <details open>
         <summary>brush</summary>
         <canvas id="preview" width="120" height="40" aria-label="brush preview"></canvas>
-        <div class="field"><label for="b-size">size</label><input type="range" id="b-size" min="1" max="16" step="0.2"><output></output></div>
+        <div class="chips" id="b-site" aria-label="the site's brushes"></div>
+        <div class="field" title="the brush's radius on the site's 144 px drawing paper (its brushes are 2.6, 4.2 and 6.2)"><label for="b-size">size</label><input type="range" id="b-size" min="1" max="16" step="0.2"><output></output></div>
+        <div class="readout mono" id="b-scale"></div>
         <div class="field" title="how much spray lands around a stroke (share of its specks that stray)"><label for="b-amount">spray</label><input type="range" id="b-amount" min="0" max="0.2" step="0.001"><output></output></div>
         <div class="field" title="how far the spray reaches from a stroke, in brush radii"><label for="b-range">spray range</label><input type="range" id="b-range" min="0.2" max="2" step="0.01"><output></output></div>
+        <label class="check" title="the sheet is treated as the site's drawing paper: the brush grows with its short side ÷ 144"><input type="checkbox" id="b-follow"> grow with the canvas, like the site's drawing paper</label>
         <div class="row"><button type="button" class="btn ghost" id="b-reset" title="size 4.2 · spray 1.0% · spray range 0.50× — and the hand sliders below">reset sliders</button></div>
       </details>
 
@@ -112,6 +115,7 @@
           <div class="col">
             <label class="check"><input type="checkbox" id="k-scale"> stretch the drawing</label>
             <button type="button" class="btn" id="k-apply">resize</button>
+            <button type="button" class="btn ghost" id="k-reset" title="back to 288 × 288, the site's drawing paper">reset size</button>
             <button type="button" class="btn ghost" id="k-new">new sheet</button>
           </div>
         </div>
@@ -156,7 +160,7 @@
           <button type="button" class="btn ghost" id="p-save">save project</button>
           <label class="btn ghost file">open project…<input type="file" id="p-open" accept=".json,application/json" hidden></label>
         </div>
-        <p class="hint">1× is one file pixel per art pixel, as in the garden's img/ folder; show it with <code>image-rendering: pixelated</code>. higher scales are blown up with hard edges, so the grain stays the same.</p>
+        <p class="hint">1× is one file pixel per art pixel: 2 per garden px, like a flower drawing. so the garden shows it the way it shows flowers, at <code>artScale ÷ 2</code> per file px (its <code>flowerScale</code>), with <code>image-rendering: pixelated</code>. higher scales are blown up with hard edges, so the grain stays the same.</p>
       </details>
     </aside>
   </div>

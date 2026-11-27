@@ -16,7 +16,32 @@
   // the fence green, the arrow blue, the ink, the old black, the label grey, paper white
   const EXTRA = ['#16e600', '#0072e6', '#2a2530', '#161418', '#8a868f', '#ffffff'];
 
-  // sizes of the garden's own pictures, in art px
+  // How big the garden draws its pictures: screen px per art px, for a window
+  // w × h css px (CC_Grain_Garden js/config.js artScale). The garden is exactly
+  // one window, so a sheet of window ÷ artScale art px is the whole garden.
+  const artScale = (w, h) => 1.9 * clamp(Math.min(h / 850, w / 900), 0.5, 1.3);
+  const gardenSize = (w, h) => {
+    const s = artScale(w, h);
+    return [Math.round(w / s), Math.round(h / s)];
+  };
+  // The flowers' grain (CC_Grain_Garden js/config.js DEFAULT_DETAIL): each
+  // garden px of a drawing is FINE × FINE art px, and the garden shows it at
+  // artScale ÷ FINE per art px. Sheets here hold FINE art px per garden px,
+  // so everything sprayed has a flower's grain.
+  const FINE = 2;
+  // a fresh sheet, and what "reset size" goes back to: the site's drawing paper
+  const DEFAULT_SIZE = [288, 288];
+  const siteZoom = () => Math.round((artScale(window.innerWidth, window.innerHeight) / FINE) * 100) / 100;
+
+  // the whole garden on a few screens; 'this window' is filled in from the window
+  const SCREENS = [
+    ['this window', 0, 0],
+    ['16:9 screen', 1920, 1080],
+    ['16:10 laptop', 1440, 900],
+    ['phone', 390, 844],
+  ];
+
+  // sizes of the garden's own pictures, in garden px
   const SIZES = [
     ['custom', 0, 0],
     ['flower · 144 × 144', 144, 144],
@@ -39,7 +64,7 @@
 
   const BGS = [
     ['transparent', null],
-    ['white', '#ffffff'],
+    ['garden white', '#ffffff'],
     ['cream', '#fbf8f1'],
     ['veil grey', '#dcdbdd'],
     ['ink', '#2a2530'],
@@ -65,6 +90,7 @@
     palette: [...GARDEN, ...EXTRA],
     randomColor: false,
     brush: { ...BRUSH_DEFAULTS },
+    brushFollow: true, // the brush grows with the sheet, as on the site's drawing paper
     hand: { ...HAND_DEFAULTS, loopFill: false, blobOutline: false },
     mirror: false,
     bg: null,
@@ -95,6 +121,22 @@
   const newLayer = (name, data) => ({ id: nextId++, name, visible: true, data: data || new Uint32Array(doc.w * doc.h) });
   // the garden's brush: only the spray around the stroke can be changed
   const CORE = 0.42;
+  // The site's drawing paper is 144 garden px across, whatever its fineness, and
+  // its brushes are given on that paper (2.6 / 4.2 / 6.2). So the sheet here is
+  // treated as that paper: the brush, and the hand's wobble with it, grow with
+  // its short side, and the specks stay one art px — a bigger sheet just gets a
+  // finer grain, the way a finer drawing on the site does.
+  const PAPER_PX = 144;
+  // (the sheet's art px already hold FINE per garden px, so a 144 garden px
+  // sheet gives ×FINE: exactly the site's paper and brush)
+  const brushScale = () => (S.brushFollow ? Math.min(doc.w, doc.h) / PAPER_PX : FINE);
+  // the site's three brushes and their spray ranges (settings.js brushes, sprayRanges)
+  const SITE_BRUSHES = [
+    ['small', 2.6, 0.5],
+    ['middle', 4.2, 0.5],
+    ['big', 6.2, 0.3],
+  ];
+  const brushR = () => S.brush.size * brushScale();
   const brushParams = () => ({ density: 1, spread: CORE, amount: S.brush.amount, range: S.brush.range });
 
   // ---------- little helpers ----------
@@ -133,7 +175,7 @@
     try {
       const p = JSON.parse(read('prefs') || 'null');
       if (!p) return;
-      for (const k of ['tool', 'color', 'randomColor', 'mirror', 'bg', 'anchor', 'stretch']) if (k in p) S[k] = p[k];
+      for (const k of ['tool', 'color', 'randomColor', 'mirror', 'bg', 'anchor', 'stretch', 'brushFollow']) if (k in p) S[k] = p[k];
       if (Array.isArray(p.palette) && p.palette.length) S.palette = p.palette;
       if (p.prefsVersion === PREFS_VERSION) {
         for (const k of Object.keys(S.brush)) if (Number.isFinite(p.brush?.[k])) S.brush[k] = p.brush[k];
@@ -181,6 +223,8 @@
     view = new Uint32Array(img.data.buffer);
     applyZoom();
     syncCanvasFields();
+    syncBrushScale();
+    drawPreview();
   }
 
   // ---------- zoom & pan ----------
@@ -188,7 +232,7 @@
   function applyZoom() {
     board.style.width = `${doc.w * zoom}px`;
     board.style.height = `${doc.h * zoom}px`;
-    $('#zoom-v').textContent = `${zoom}×`;
+    $('#zoom-v').textContent = `${Math.round(zoom * 100) / 100}×`;
     updateRing();
   }
 
@@ -259,7 +303,7 @@
 
   // as in the garden: the eraser is a bit bigger, and a pen presses harder or lighter
   function radiusFor(ev) {
-    let r = S.brush.size * (S.tool === 'erase' ? 1.4 : 1);
+    let r = brushR() * (S.tool === 'erase' ? 1.4 : 1);
     if (ev.pointerType === 'pen' && ev.pressure > 0) r *= 0.45 + ev.pressure * 1.1;
     return Math.max(0.5, r);
   }
@@ -267,8 +311,11 @@
   const mx = (x) => doc.w - 1 - x;
   const mirrorPts = (pts) => pts.map(([x, y]) => [mx(x), y]);
 
+  // as the garden picks them (settings.js randomColor): one of its neon colours,
+  // never the stem's green (a flower tells its stem by that colour), never the last one
+  const STEM = '#00e65c';
   function randomColor(prev) {
-    const list = S.palette.filter((c) => c !== prev);
+    const list = GARDEN.filter((c) => c !== STEM && c !== prev);
     return list.length ? list[Math.floor(Math.random() * list.length)] : prev;
   }
 
@@ -391,7 +438,8 @@
       const len = Math.hypot(dx, dy);
       end = [act.start[0] + Math.cos(a) * len, act.start[1] + Math.sin(a) * len];
     }
-    const hand = { bow: S.hand.bow, tremble: S.hand.tremble, over: S.hand.over * 8 };
+    const k = brushScale();
+    const hand = { bow: S.hand.bow * k, tremble: S.hand.tremble * k, over: S.hand.over * 8 * k };
     const pts = G.hand([act.start, end], G.mulberry32(act.seed), hand);
     sprayPath(pts);
   }
@@ -415,8 +463,8 @@
     const rand = G.mulberry32(act.seed);
     const pts = G.handLoop(cx, cy, Math.max(0.5, rx), Math.max(0.5, ry), 0, rand, {
       lump: S.hand.lump,
-      over: S.hand.over * 1.2,
-      tremble: S.hand.tremble,
+      over: S.hand.over * 1.2, // radians: the same on any sheet
+      tremble: S.hand.tremble * brushScale(),
     });
     if (S.hand.loopFill) fillPoly(pts, act.seed + 7);
     sprayPath(pts);
@@ -426,15 +474,17 @@
   function sprayPath(pts) {
     const { L, value, seed } = act;
     const b = brushParams();
-    const opts = { press: 0.2 }; // make-assets' hand: it presses harder and lighter along a line
-    G.stroke(L.data, doc.w, doc.h, pts, S.brush.size, value, G.mulberry32(seed + 1), b, opts);
-    if (S.mirror) G.stroke(L.data, doc.w, doc.h, mirrorPts(pts), S.brush.size, value, G.mulberry32(seed + 2), b, opts);
+    const opts = { press: 0, ends: 0 }; // one radius all along, like a flower's strokes
+    const r = brushR();
+    G.stroke(L.data, doc.w, doc.h, pts, r, value, G.mulberry32(seed + 1), b, opts);
+    if (S.mirror) G.stroke(L.data, doc.w, doc.h, mirrorPts(pts), r, value, G.mulberry32(seed + 2), b, opts);
   }
   function fillPoly(pts, seed) {
     const { L, value } = act;
     const b = brushParams();
-    G.fill(L.data, doc.w, doc.h, pts, S.brush.size, value, G.mulberry32(seed), b);
-    if (S.mirror) G.fill(L.data, doc.w, doc.h, mirrorPts(pts), S.brush.size, value, G.mulberry32(seed + 1), b);
+    const r = brushR();
+    G.fill(L.data, doc.w, doc.h, pts, r, value, G.mulberry32(seed), b);
+    if (S.mirror) G.fill(L.data, doc.w, doc.h, mirrorPts(pts), r, value, G.mulberry32(seed + 1), b);
   }
 
   // the blob's outline while it's being drawn
@@ -462,7 +512,7 @@
     if (pts.length < 3) return;
     fillPoly(pts, act.seed);
     if (S.hand.blobOutline) {
-      const edge = G.hand([...pts, pts[0]], G.mulberry32(act.seed + 3), { bow: S.hand.bow * 0.3, tremble: S.hand.tremble, over: 0 });
+      const edge = G.hand([...pts, pts[0]], G.mulberry32(act.seed + 3), { bow: S.hand.bow * 0.3 * brushScale(), tremble: S.hand.tremble * brushScale(), over: 0 });
       sprayPath(edge);
     }
     render();
@@ -490,7 +540,7 @@
   }
   function updateRing() {
     if (!lastPointer || S.tool === 'pick' || spaceDown) return void (ring.hidden = true);
-    const r = S.brush.size * (S.tool === 'erase' ? 1.4 : 1);
+    const r = brushR() * (S.tool === 'erase' ? 1.4 : 1);
     const d = 4 * r * CORE * zoom;
     if (d < 7) return void (ring.hidden = true);
     ring.hidden = false;
@@ -602,7 +652,11 @@
   $('#zoom-in').addEventListener('click', () => zoomStep(1));
   $('#zoom-out').addEventListener('click', () => zoomStep(-1));
   $('#zoom-fit').addEventListener('click', fit);
-  $('#zoom-site').addEventListener('click', () => zoomTo(2));
+  // as big as the garden shows it in a window this size
+  $('#zoom-site').addEventListener('click', () => zoomTo(siteZoom()));
+  function syncSiteZoom() {
+    $('#zoom-site').title = `the size it shows in the garden, in a window this size (${siteZoom()}×, 1)`;
+  }
 
   // ---------- keys ----------
 
@@ -645,6 +699,7 @@
       S.brush.size = clamp(Math.round(S.brush.size * f * 5) / 5, 1, 16);
       syncBrushUI();
     } else if (k === '0') fit();
+    else if (k === '1') zoomTo(siteZoom());
     else if (k === '=' || k === '+') zoomStep(1);
     else if (k === '-') zoomStep(-1);
     else if (k === 'x' && S.palette.length) setColor(randomColor(S.color));
@@ -688,6 +743,7 @@
   }
 
   bindSliders(BRUSH_FIELDS, () => S.brush, () => {
+    syncBrushScale();
     drawPreview();
     updateRing();
     savePrefs();
@@ -703,8 +759,41 @@
     toast('sliders back to the garden’s defaults');
   });
 
+  function syncBrushScale() {
+    const k = brushScale();
+    $('#b-follow').checked = S.brushFollow;
+    syncSiteBrushes();
+    $('#b-scale').textContent = S.brushFollow
+      ? `×${(k / FINE).toFixed(2)} on this sheet → ${(brushR() / FINE).toFixed(1)} garden px`
+      : `${S.brush.size.toFixed(1)} garden px, whatever the sheet`;
+  }
+  $('#b-follow').addEventListener('change', (e) => {
+    S.brushFollow = e.target.checked;
+    syncBrushUI();
+  });
+  for (const [name, size, range] of SITE_BRUSHES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.textContent = name;
+    b.title = `the site's ${name} brush: ${size}, spray range ${range}×`;
+    b.addEventListener('click', () => {
+      Object.assign(S.brush, { size, range, amount: BRUSH_DEFAULTS.amount });
+      syncBrushUI();
+    });
+    $('#b-site').append(b);
+  }
+  function syncSiteBrushes() {
+    $$('#b-site button').forEach((b, i) => {
+      const [, size, range] = SITE_BRUSHES[i];
+      const on = Math.abs(S.brush.size - size) < 0.01 && Math.abs(S.brush.range - range) < 0.001;
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+
   function syncBrushUI() {
     syncSliders(BRUSH_FIELDS, S.brush);
+    syncBrushScale();
     drawPreview();
     updateRing();
     savePrefs();
@@ -714,7 +803,7 @@
   const preview = $('#preview');
   function drawPreview() {
     const w = 120;
-    const r = S.brush.size;
+    const r = Math.min(brushR(), 28);
     const h = clamp(Math.round(r * 3.2 + 16), 40, 110);
     preview.width = w;
     preview.height = h;
@@ -824,12 +913,35 @@
   // ---------- canvas panel ----------
 
   const presetSel = $('#k-preset');
-  for (const [label, w, h] of SIZES) {
+  const option = (label, w, h, parent = presetSel) => {
     const o = document.createElement('option');
     o.value = w ? `${w}x${h}` : '';
     o.textContent = label;
-    presetSel.append(o);
+    parent.append(o);
+    return o;
+  };
+  // the whole garden first, then the garden's own pictures
+  const screens = document.createElement('optgroup');
+  screens.label = 'the whole garden';
+  const pictures = document.createElement('optgroup');
+  pictures.label = 'the garden’s pictures';
+  option(SIZES[0][0], 0, 0);
+  const screenOpts = SCREENS.map(([label]) => option(label, 0, 0, screens));
+  // the presets are given in garden px; the menu and the fields are in art px
+  for (const [label, w, h] of SIZES.slice(1)) option(`${label.split(' · ')[0]} · ${w * FINE} × ${h * FINE}`, w * FINE, h * FINE, pictures);
+  presetSel.append(screens, pictures);
+  // the window's own size changes as it's resized, so these are worked out again then
+  function syncScreens() {
+    SCREENS.forEach(([label, sw, sh], i) => {
+      const ww = sw || window.innerWidth;
+      const wh = sh || window.innerHeight;
+      const [w, h] = gardenSize(ww, wh).map((v) => v * FINE);
+      screenOpts[i].value = `${w}x${h}`;
+      screenOpts[i].textContent = `garden · ${label} (${ww} × ${wh}) · ${w} × ${h}`;
+    });
+    syncSiteZoom();
   }
+  syncScreens();
   presetSel.addEventListener('change', () => {
     if (!presetSel.value) return;
     const [w, h] = presetSel.value.split('x').map(Number);
@@ -877,6 +989,15 @@
     const h = clamp(Math.round(+$('#k-h').value || 0), 4, 2048);
     return [w, h];
   }
+
+  // back to the size a fresh sheet has
+  $('#k-reset').addEventListener('click', () => {
+    const [w, h] = DEFAULT_SIZE;
+    if (w === doc.w && h === doc.h) return toast('it’s already that size');
+    $('#k-w').value = w;
+    $('#k-h').value = h;
+    $('#k-apply').click();
+  });
 
   $('#k-apply').addEventListener('click', () => {
     const [nw, nh] = readSize();
@@ -1393,7 +1514,8 @@
   async function encodeDoc() {
     return {
       app: 'grain-asset-maker',
-      version: 1,
+      version: 2,
+      fine: FINE, // art px per garden px (version 1 sheets had 1)
       w: doc.w,
       h: doc.h,
       active: doc.active,
@@ -1404,11 +1526,27 @@
   }
   async function decodeDoc(j) {
     if (!j || j.app !== 'grain-asset-maker' || !Array.isArray(j.layers) || !j.layers.length) throw new Error('not a project');
-    const w = clamp(j.w | 0, 4, 2048);
-    const h = clamp(j.h | 0, 4, 2048);
+    let w = clamp(j.w | 0, 4, 2048);
+    let h = clamp(j.h | 0, 4, 2048);
     const layers = [];
     for (const l of j.layers) layers.push({ id: nextId++, name: String(l.name || 'layer'), visible: l.visible !== false, data: await unpackData(l.data, w * h) });
+    // a sheet from before the flowers' grain: every px becomes FINE × FINE, so it looks just the same
+    const k = Math.round(FINE / (j.fine || 1));
+    if (k > 1 && w * k <= 2048 && h * k <= 2048) {
+      for (const L of layers) L.data = blowUp(L.data, w, h, k);
+      w *= k;
+      h *= k;
+    }
     return { w, h, active: clamp(j.active | 0, 0, layers.length - 1), layers, bg: j.bg, name: j.name };
+  }
+  function blowUp(d, w, h, k) {
+    const W = w * k;
+    const out = new Uint32Array(W * h * k);
+    for (let y = 0; y < h * k; y++) {
+      const row = ((y / k) | 0) * w;
+      for (let x = 0; x < W; x++) out[y * W + x] = d[row + ((x / k) | 0)];
+    }
+    return out;
   }
   function openDoc(d, { history = true } = {}) {
     if (history) pushDoc();
@@ -1495,7 +1633,8 @@
       }
     } catch {}
     if (!restored) {
-      setSize(144, 144);
+      // a fresh sheet is the whole garden, as this window shows it
+      setSize(...DEFAULT_SIZE);
       doc.layers = [newLayer('layer 1')];
       doc.active = 0;
       fit();
@@ -1510,6 +1649,8 @@
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
+      syncScreens();
+      $('#k-w').dispatchEvent(new Event('input')); // re-match the size to a preset
       if (Math.abs(window.innerWidth - lastWidth) > 40) fit();
       lastWidth = window.innerWidth;
     }, 150);
