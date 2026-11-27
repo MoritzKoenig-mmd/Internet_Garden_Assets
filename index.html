@@ -95,9 +95,13 @@
         </div>
         <div class="field"><label for="ref-op">opacity</label><input type="range" id="ref-op" min="0" max="1" step="0.01"><output></output></div>
         <div class="field" title="double-click to go back to 100%"><label for="ref-scale">scale</label><input type="range" id="ref-scale" min="0.1" max="4" step="0.01"><output></output></div>
+        <div class="row">
+          <button type="button" class="btn" id="ref-move" aria-pressed="false" title="drag on the sheet to move the picture (v)">move <kbd class="key">v</kbd></button>
+          <button type="button" class="btn ghost" id="ref-centre" title="put it back in the middle">centre</button>
+        </div>
         <label class="check"><input type="checkbox" id="ref-under"> tuck it under the drawing, to trace</label>
         <label class="check"><input type="checkbox" id="ref-show"> show it <kbd class="key">r</kbd></label>
-        <p class="hint">drop or paste a picture here too · double-click the scale slider for 100% · it's only a guide and never ends up in an export</p>
+        <p class="hint">while moving: drag it, scroll to scale it, arrow keys nudge it (shift: 10 px), esc or any tool to draw again · drop or paste a picture here too · double-click the scale slider for 100% · it's only a guide and never ends up in an export</p>
       </details>
 
       <details open>

@@ -42,6 +42,7 @@ button, .btn, summary, select, label.check, .swatch, .layers li {
   cursor: -webkit-image-set(url("img/cursor-draw.png") 1x, url("img/cursor-draw@2x.png") 2x) 16 16, crosshair;
   cursor: image-set(url("img/cursor-draw.png") 1x, url("img/cursor-draw@2x.png") 2x) 16 16, crosshair;
 }
+.stage.moving-ref, .stage.moving-ref #art { cursor: move; }
 .stage.panning, .stage.panning #art { cursor: grab; }
 .stage.panning.dragging, .stage.panning.dragging #art { cursor: grabbing; }
 
@@ -367,7 +368,8 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: 0.35; transform: none; cursor: default; }
 .btn.ghost { border-color: var(--line); }
-.btn.strong { background: var(--ink); color: #fff; }
+.btn.strong, .btn[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.btn[aria-pressed="true"] kbd.key { color: #fff; border-color: rgba(255, 255, 255, 0.4); }
 
 /* brush */
 #preview {

@@ -97,7 +97,7 @@
     anchor: 4,
     stretch: false,
     exp: { name: 'asset', scale: 4, trim: false, pad: 8, bg: false },
-    ref: { op: 0.35, scale: 1, under: false, show: true },
+    ref: { op: 0.35, scale: 1, x: 0, y: 0, under: false, show: true }, // x, y: offset as a share of the sheet
     prefsVersion: PREFS_VERSION,
   };
 
@@ -187,6 +187,8 @@
       delete S.ref.top;
       S.ref.op = clamp(+S.ref.op || 0, 0, 1);
       S.ref.scale = clamp(+S.ref.scale || 1, 0.1, 4);
+      S.ref.x = clamp(+S.ref.x || 0, -2, 2);
+      S.ref.y = clamp(+S.ref.y || 0, -2, 2);
       if (S.tool === 'pick') S.tool = 'spray';
     } catch {}
   }
@@ -287,6 +289,7 @@
   );
 
   let spaceDown = false;
+  let movingRef = false; // dragging moves the inspiration picture (see below)
   let pan = null;
   function startPan(e) {
     pan = { x: e.clientX, y: e.clientY, sl: stage.scrollLeft, st: stage.scrollTop, id: e.pointerId };
@@ -539,7 +542,7 @@
     updateRing();
   }
   function updateRing() {
-    if (!lastPointer || S.tool === 'pick' || spaceDown) return void (ring.hidden = true);
+    if (!lastPointer || S.tool === 'pick' || spaceDown || movingRef) return void (ring.hidden = true);
     const r = brushR() * (S.tool === 'erase' ? 1.4 : 1);
     const d = 4 * r * CORE * zoom;
     if (d < 7) return void (ring.hidden = true);
@@ -623,6 +626,7 @@
 
   let lastDrawingTool = 'spray';
   function setTool(t) {
+    if (movingRef) setMovingRef(false); // picking a tool means drawing again
     S.tool = t;
     if (DRAWING_TOOLS.includes(t)) lastDrawingTool = t;
     $$('.tools [data-tool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === t)));
@@ -694,6 +698,16 @@
     if (KEYS[k]) setTool(KEYS[k]);
     else if (k === 'm') setMirror(!S.mirror);
     else if (k === 'r' && ref.getAttribute('src')) setRef({ show: !S.ref.show });
+    else if (k === 'v') setMovingRef(!movingRef);
+    else if (movingRef && k === 'escape') setMovingRef(false);
+    else if (movingRef && k.startsWith('arrow')) {
+      // nudge it one art px, or ten with shift
+      e.preventDefault();
+      const n = e.shiftKey ? 10 : 1;
+      const dx = k === 'arrowleft' ? -n : k === 'arrowright' ? n : 0;
+      const dy = k === 'arrowup' ? -n : k === 'arrowdown' ? n : 0;
+      setRef({ x: S.ref.x + dx / doc.w, y: S.ref.y + dy / doc.h });
+    }
     else if (k === '[' || k === ']') {
       const f = k === ']' ? 1.15 : 1 / 1.15;
       S.brush.size = clamp(Math.round(S.brush.size * f * 5) / 5, 1, 16);
@@ -1074,7 +1088,7 @@
     Object.assign(S.ref, changes);
     const has = !!ref.getAttribute('src');
     ref.style.opacity = S.ref.op;
-    ref.style.transform = `scale(${S.ref.scale})`;
+    ref.style.transform = `translate(${S.ref.x * 100}%, ${S.ref.y * 100}%) scale(${S.ref.scale})`;
     ref.parentElement.classList.toggle('top', !S.ref.under);
     ref.hidden = !has || !S.ref.show;
     refOp.value = S.ref.op;
@@ -1123,8 +1137,68 @@
     try {
       localStorage.removeItem(KEY + 'ref');
     } catch {}
+    setMovingRef(false);
     setRef({});
   });
+
+  // ---- moving it: while "move" is on, dragging on the sheet moves the picture
+  // instead of drawing, the wheel scales it and the arrow keys nudge it
+
+  let refDrag = null;
+  function setMovingRef(on) {
+    if (on && !ref.getAttribute('src')) return toast('add a picture first');
+    movingRef = on;
+    if (on && !S.ref.show) setRef({ show: true });
+    $('#ref-move').setAttribute('aria-pressed', String(on));
+    stage.classList.toggle('moving-ref', on);
+    if (!on) refDrag = null;
+    updateRing();
+  }
+  $('#ref-move').addEventListener('click', () => setMovingRef(!movingRef));
+  $('#ref-centre').addEventListener('click', () => setRef({ x: 0, y: 0 }));
+
+  // these listen before the drawing does, and keep it from seeing the press
+  stage.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!movingRef || spaceDown || e.button !== 0) return;
+      if (e.target.closest('.status, .toast')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      try { stage.setPointerCapture(e.pointerId); } catch {}
+      const r = board.getBoundingClientRect();
+      refDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: S.ref.x, sy: S.ref.y, w: r.width, h: r.height };
+      stage.classList.add('dragging');
+    },
+    true,
+  );
+  stage.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!refDrag || e.pointerId !== refDrag.id) return;
+      e.stopImmediatePropagation();
+      setRef({ x: refDrag.sx + (e.clientX - refDrag.x) / refDrag.w, y: refDrag.sy + (e.clientY - refDrag.y) / refDrag.h });
+    },
+    true,
+  );
+  const endRefDrag = (e) => {
+    if (!refDrag || e.pointerId !== refDrag.id) return;
+    e.stopImmediatePropagation();
+    refDrag = null;
+    stage.classList.remove('dragging');
+  };
+  stage.addEventListener('pointerup', endRefDrag, true);
+  stage.addEventListener('pointercancel', endRefDrag, true);
+  stage.addEventListener(
+    'wheel',
+    (e) => {
+      if (!movingRef || e.ctrlKey || e.metaKey) return; // ctrl/⌘ + wheel still zooms
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setRef({ scale: clamp(S.ref.scale * Math.exp(-e.deltaY * 0.0015), 0.1, 4) });
+    },
+    { passive: false, capture: true },
+  );
 
   // drop a picture on the sheet, or paste one, to use it as inspiration
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
